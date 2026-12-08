@@ -2,7 +2,7 @@
 
 A React + Django web app that helps a truck driver choose the safest route based on **weather**, **load weight** and **travel time**.
 
-- **Live app:** _add the URL here_
+- **Live app:** https://weather-aware-truck-routing-cn2f.onrender.com (free Render instance: the first request after it has been idle can take about a minute while it wakes up)
 - **Walkthrough (Loom):** _add the URL here_
 
 Enter an origin, a destination, a departure time and the load weight. The app finds three routes, checks the forecast at regular checkpoints at the time the truck is expected to reach each one, scores every checkpoint with the risk and load rules, and recommends a route. The map shows the routes, checkpoints (risk, ETA, weather), each route's summary, and a weather heatmap of the corridor with a 0–48 h forecast slider.
