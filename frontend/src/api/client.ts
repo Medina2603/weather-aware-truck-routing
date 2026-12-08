@@ -1,4 +1,5 @@
 import type { Place, Plan, PlanRequest } from './types'
+import { fetchForecasts, type WeatherRequest } from './weather'
 
 export class ApiError extends Error {}
 
@@ -27,11 +28,27 @@ export async function searchPlaces(query: string, signal?: AbortSignal): Promise
   return (await parse<{ results: Place[] }>(resp)).results
 }
 
-export async function fetchPlan(request: PlanRequest): Promise<Plan> {
-  const resp = await fetch('/api/plan/', {
+function postPlan(body: unknown): Promise<Response> {
+  return fetch('/api/plan/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    body: JSON.stringify(body),
   })
+}
+
+export async function fetchPlan(request: PlanRequest): Promise<Plan> {
+  const resp = await postPlan(request)
+  if (resp.status === 409) {
+    // The server's weather quota is used up: fetch the forecasts it asks for
+    // from this browser and send them along (see api/weather.ts).
+    const { weather_request: weatherRequest } = (await resp.json()) as { weather_request: WeatherRequest }
+    const points = await fetchForecasts(weatherRequest)
+    const weather = {
+      first_date: weatherRequest.first_date,
+      last_date: weatherRequest.last_date,
+      points,
+    }
+    return parse<Plan>(await postPlan({ ...request, weather }))
+  }
   return parse<Plan>(resp)
 }

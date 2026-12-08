@@ -17,6 +17,8 @@ import math
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -32,6 +34,56 @@ logger = logging.getLogger(__name__)
 SNAP_DEG = 0.05
 BATCH_SIZE = 100
 HOURLY_VARS = ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall")
+
+
+class WeatherQuotaError(UpstreamError):
+    """Open-Meteo refused the request because this server's free quota is used up."""
+
+    def __init__(self) -> None:
+        super().__init__("weather", "the free Open-Meteo quota is exhausted for now")
+
+
+class WeatherNeeded(UpstreamError):
+    """The server cannot fetch these forecasts; the client may fetch and send them.
+
+    Open-Meteo's free quota is per IP address, and cloud hosts share outgoing
+    addresses with many other apps, so the server's quota can run out while
+    every visitor's own browser still has plenty. The API then tells the browser
+    exactly which points and days it needs (see `ClientWeather`).
+    """
+
+    def __init__(self, points: list[LatLon], first: date, last: date) -> None:
+        super().__init__("weather", "forecasts must be fetched by the client")
+        self.points = points
+        self.first = first
+        self.last = last
+
+
+# Forecasts supplied by the client for the current request only. They are never
+# written to the shared cache, so one client's data cannot affect another's plan.
+_client_weather: ContextVar[dict[tuple[LatLon, date, date], HourlySeries] | None] = ContextVar(
+    "client_weather", default=None
+)
+
+
+def series_from_client(first: date, values: dict[str, list[float]]) -> HourlySeries:
+    return HourlySeries(
+        start=datetime(first.year, first.month, first.day, tzinfo=UTC),
+        wind_mph=values["wind_mph"],
+        gust_mph=values["gust_mph"],
+        rain_in=values["rain_in"],
+        snow_in=values["snow_in"],
+    )
+
+
+@contextmanager
+def client_weather(first: date, last: date, series: dict[LatLon, HourlySeries]):
+    """Use forecasts sent by the client while planning one request."""
+    token = _client_weather.set({(snap(p), first, last): s for p, s in series.items()})
+    try:
+        yield
+    finally:
+        _client_weather.reset(token)
 
 
 def snap(point: LatLon) -> LatLon:
@@ -158,9 +210,7 @@ def _fetch_batch(points: Sequence[LatLon], first: date, last: date) -> list[Hour
         ) from exc
     if resp.status_code == 429:
         logger.warning("Open-Meteo 429: %s", resp.text[:300])
-        raise UpstreamError(
-            "weather", "the free Open-Meteo quota is exhausted for now; try again in a minute"
-        )
+        raise WeatherQuotaError()
     if resp.status_code != 200:
         reason = resp.json().get("reason", resp.text[:200]) if resp.content else resp.status_code
         raise UpstreamError("weather", f"Open-Meteo returned {resp.status_code}: {reason}")
@@ -182,12 +232,19 @@ def hourly_forecasts(
     keys = {p: _cache_key(p, first, last) for p in unique}
     cached = cache.get_many(list(keys.values()))
     found: dict[LatLon, HourlySeries] = {p: cached[k] for p, k in keys.items() if k in cached}
+    supplied = _client_weather.get() or {}
+    for p in unique:
+        if p not in found and (p, first, last) in supplied:
+            found[p] = supplied[(p, first, last)]
     missing = [p for p in unique if p not in found]
 
     batches = [missing[i : i + BATCH_SIZE] for i in range(0, len(missing), BATCH_SIZE)]
     if batches:
-        with ThreadPoolExecutor(max_workers=min(4, len(batches))) as pool:
-            results = list(pool.map(lambda b: _fetch_batch(b, first, last), batches))
+        try:
+            with ThreadPoolExecutor(max_workers=min(4, len(batches))) as pool:
+                results = list(pool.map(lambda b: _fetch_batch(b, first, last), batches))
+        except WeatherQuotaError as exc:
+            raise WeatherNeeded(missing, first, last) from exc
         fresh: dict[str, HourlySeries] = {}
         for batch, series_list in zip(batches, results, strict=True):
             if len(series_list) != len(batch):

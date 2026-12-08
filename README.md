@@ -43,6 +43,7 @@ Every response is computed on the server, so the rules live in one place (`backe
 - **Open-Meteo** hourly forecast, requested in the rules' units: wind in mph, rain and snowfall in inches.
 - **Wind** is the sustained 10 m wind speed. Gusts are shown but not scored. It is interpolated linearly between the two hours around the ETA.
 - **Rain** is liquid precipitation (`rain + showers`), so the snow's water equivalent is not counted twice. **Snow** is `snowfall`. Both are amounts over the preceding hour, so the hour that contains the ETA gives the rate in in/h.
+- **Quota fallback:** Open-Meteo's free tier is limited per IP address, and cloud hosts share outgoing IPs with many other apps, so the server can be refused (HTTP 429) while each visitor still has quota. In that case `/api/plan/` answers `409` with the exact points and days it needs. The browser fetches them from Open-Meteo and sends the plan again with the forecasts attached. The risk rules still run on the server, and forecasts sent by a client are used only for that request, never written to the shared cache.
 - All checkpoints and heatmap cells are fetched in batched multi-location requests (up to 100 locations per call, run in parallel). Locations are snapped to a 0.05° grid (about 3.5 mi), which is finer than the weather models but lets nearby points and repeated requests share one cached forecast.
 
 ### 4. Risk rules

@@ -1,6 +1,6 @@
 """API tests with the third-party services replaced by fakes."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from rest_framework.test import APIClient
@@ -112,3 +112,69 @@ def test_upstream_failure_is_a_502(monkeypatch):
     resp = APIClient().post("/api/plan/", payload(), format="json")
     assert resp.status_code == 502
     assert "routing" in resp.json()["detail"]
+
+
+def test_client_supplied_weather_when_server_quota_is_exhausted(monkeypatch):
+    """Server quota gone -> 409 with the points to fetch -> client sends them -> plan."""
+    from routing.services import weather
+
+    routes = [make_route(-100.0, 2.0), make_route(-98.0, 2.5), make_route(-96.0, 3.0)]
+    monkeypatch.setattr(planner, "find_routes", lambda o, d, load: routes)
+    # Use the real hourly_forecasts, with Open-Meteo refusing every batch.
+    monkeypatch.setattr(planner, "hourly_forecasts", weather.hourly_forecasts)
+
+    def quota(*args):
+        raise weather.WeatherQuotaError()
+
+    monkeypatch.setattr(weather, "_fetch_batch", quota)
+    client = APIClient()
+
+    first = client.post("/api/plan/", payload(), format="json")
+    assert first.status_code == 409
+    req = first.json()["weather_request"]
+    assert req["points"]
+
+    days = (date.fromisoformat(req["last_date"]) - date.fromisoformat(req["first_date"])).days + 1
+    hours = days * 24
+
+    def series(lon):
+        wind = 50.0 if abs(lon + 100.0) < 0.5 else 5.0  # route A: Severe wind
+        return {
+            "wind_mph": [wind] * hours,
+            "gust_mph": [wind] * hours,
+            "rain_in": [0.0] * hours,
+            "snow_in": [0.0] * hours,
+        }
+
+    body = payload(
+        weather={
+            "first_date": req["first_date"],
+            "last_date": req["last_date"],
+            "points": [{"lat": lat, "lon": lon, **series(lon)} for lat, lon in req["points"]],
+        }
+    )
+    second = client.post("/api/plan/", body, format="json")
+    assert second.status_code == 200, second.content
+    data = second.json()
+    assert data["routes"][0]["risk"]["max_level"] == "no_travel"  # 50 mph and > 30,000 lb
+    assert data["recommendation"]["route_id"] == "B"
+
+
+def test_client_weather_with_wrong_length_is_rejected(fake_upstream):
+    body = payload(
+        weather={
+            "first_date": "2026-12-05",
+            "last_date": "2026-12-06",
+            "points": [
+                {
+                    "lat": 40,
+                    "lon": -98,
+                    "wind_mph": [1.0],
+                    "gust_mph": [1.0],
+                    "rain_in": [0.0],
+                    "snow_in": [0.0],
+                }
+            ],
+        }
+    )
+    assert APIClient().post("/api/plan/", body, format="json").status_code == 400

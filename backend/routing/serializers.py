@@ -14,6 +14,42 @@ class PointSerializer(serializers.Serializer):
     label = serializers.CharField(required=False, allow_blank=True, max_length=200)
 
 
+MAX_CLIENT_POINTS = 1000
+MAX_CLIENT_HOURS = 24 * 17
+SERIES_FIELDS = ("wind_mph", "gust_mph", "rain_in", "snow_in")
+
+
+class SeriesField(serializers.ListField):
+    child = serializers.FloatField(min_value=0, max_value=500)
+    max_length = MAX_CLIENT_HOURS
+
+
+class ClientPointSerializer(serializers.Serializer):
+    lat = serializers.FloatField(min_value=-90, max_value=90)
+    lon = serializers.FloatField(min_value=-180, max_value=180)
+    wind_mph = SeriesField()
+    gust_mph = SeriesField()
+    rain_in = SeriesField()
+    snow_in = SeriesField()
+
+
+class ClientWeatherSerializer(serializers.Serializer):
+    """Hourly forecasts the browser fetched from Open-Meteo, starting at 00:00 UTC of first_date."""
+
+    first_date = serializers.DateField()
+    last_date = serializers.DateField()
+    points = ClientPointSerializer(many=True, max_length=MAX_CLIENT_POINTS)
+
+    def validate(self, attrs):
+        hours = ((attrs["last_date"] - attrs["first_date"]).days + 1) * 24
+        if hours <= 0 or hours > MAX_CLIENT_HOURS:
+            raise serializers.ValidationError("Invalid forecast window.")
+        for point in attrs["points"]:
+            if any(len(point[f]) != hours for f in SERIES_FIELDS):
+                raise serializers.ValidationError(f"Each series must have {hours} hourly values.")
+        return attrs
+
+
 class TripPlanSerializer(serializers.Serializer):
     origin = PointSerializer()
     destination = PointSerializer()
@@ -22,6 +58,7 @@ class TripPlanSerializer(serializers.Serializer):
     )
     load_lb = serializers.FloatField(min_value=0, max_value=80_000)
     interval_miles = serializers.ChoiceField(choices=ALLOWED_INTERVALS_MILES, default=25)
+    weather = ClientWeatherSerializer(required=False)
 
     def validate_departure(self, value: datetime) -> datetime:
         now = datetime.now(UTC)
