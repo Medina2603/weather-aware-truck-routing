@@ -57,26 +57,24 @@ def _corridor_cells(
     rows: int,
     buffer_miles: float,
 ) -> list[tuple[int, int]]:
+    """Cells whose centre is within `buffer_miles` of a route sample.
+
+    Each sample only checks the cells inside its own reach, so the cost grows
+    with the route length, not with the size of the bounding box.
+    """
     reach = math.ceil(buffer_miles / 69.0 / cell) + 1  # 1 degree of latitude ~ 69 miles
-    candidates: set[tuple[int, int]] = set()
+    kept: set[tuple[int, int]] = set()
     for lat, lon in samples:
         c0 = int((lon - west) / cell)
         r0 = int((lat - south) / cell)
-        for dc in range(-reach, reach + 1):
-            for dr in range(-reach, reach + 1):
-                c, r = c0 + dc, r0 + dr
-                if 0 <= c < cols and 0 <= r < rows:
-                    candidates.add((c, r))
-
-    kept = []
-    for c, r in sorted(candidates, key=lambda cr: (cr[1], cr[0])):
-        center = (south + (r + 0.5) * cell, west + (c + 0.5) * cell)
-        if any(
-            abs(center[0] - s[0]) < 2 and haversine_miles(center, s) <= buffer_miles
-            for s in samples
-        ):
-            kept.append((c, r))
-    return kept
+        for c in range(max(0, c0 - reach), min(cols, c0 + reach + 1)):
+            for r in range(max(0, r0 - reach), min(rows, r0 + reach + 1)):
+                if (c, r) in kept:
+                    continue
+                center = (south + (r + 0.5) * cell, west + (c + 0.5) * cell)
+                if haversine_miles(center, (lat, lon)) <= buffer_miles:
+                    kept.add((c, r))
+    return sorted(kept, key=lambda cr: (cr[1], cr[0]))
 
 
 def build_grid(routes: list[Route]) -> Grid:

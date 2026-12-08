@@ -22,6 +22,7 @@ TRACTOR_TRAILER_TARE_LB = 35_000  # typical empty tractor + 53' dry van
 # OSRM's public server only has a car profile; trucks are governed well below
 # car speeds on interstates, so segment times are capped at this speed.
 TRUCK_MAX_MPH = 65.0
+ROUTING_TIMEOUT = (5, 15)  # seconds to connect, seconds to wait for the response
 KG_PER_LB = 0.45359237
 
 
@@ -117,7 +118,7 @@ def valhalla_routes(
     if via is None and alternates:
         body["alternates"] = alternates
     try:
-        resp = session().post(f"{settings.VALHALLA_URL}/route", json=body, timeout=30)
+        resp = session().post(f"{settings.VALHALLA_URL}/route", json=body, timeout=ROUTING_TIMEOUT)
     except Exception as exc:
         raise UpstreamError(
             "routing", f"Valhalla request failed ({exc.__class__.__name__})"
@@ -171,7 +172,7 @@ def osrm_routes(origin: LatLon, destination: LatLon, *, via: LatLon | None = Non
     }
     try:
         resp = session().get(
-            f"{settings.OSRM_URL}/route/v1/driving/{path}", params=params, timeout=30
+            f"{settings.OSRM_URL}/route/v1/driving/{path}", params=params, timeout=ROUTING_TIMEOUT
         )
     except Exception as exc:
         raise UpstreamError("routing", f"OSRM request failed ({exc.__class__.__name__})") from exc

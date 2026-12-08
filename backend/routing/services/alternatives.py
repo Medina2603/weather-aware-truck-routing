@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from collections.abc import Callable
 
 from django.conf import settings
@@ -29,6 +30,7 @@ MAX_OVERLAP = 0.80  # reject candidates sharing more than 80% of their length wi
 MAX_SLOWDOWN = 1.6  # reject candidates more than 60% slower than the fastest route
 DETOUR_OFFSETS = (0.15, -0.15, 0.30, -0.30)  # fraction of the straight-line distance
 NEAR_MILES = 1.0
+DETOUR_BUDGET_SECONDS = 25  # stop looking for extra routes after this, keep what we have
 _CELL_DEG = 0.05
 
 
@@ -104,8 +106,12 @@ def _select(
 
     for route in sorted(routes, key=lambda r: r.duration_seconds):
         consider(route)
+    deadline = time.monotonic() + DETOUR_BUDGET_SECONDS
     for via in detour_points(origin, destination):
         if len(chosen) >= TARGET_ROUTES:
+            break
+        if time.monotonic() > deadline:
+            logger.warning("detour time budget spent with %d route(s)", len(chosen))
             break
         try:
             candidates = fetch_via(via)
@@ -126,17 +132,21 @@ def find_routes(origin: LatLon, destination: LatLon, load_lb: float) -> list[Rou
     if cached is not None:
         return cached
 
+    started = time.monotonic()
+    valhalla_ok = True
     try:
         base = valhalla_routes(origin, destination, load_lb)
     except UpstreamError as exc:
         logger.warning("Valhalla failed, falling back to OSRM: %s", exc.message)
+        valhalla_ok = False
         base = osrm_routes(origin, destination)
 
     def fetch_via(via: LatLon) -> list[Route]:
         # The public Valhalla server caps multi-stop requests at 1,500 km, so long
-        # detours fall back to OSRM (with the truck speed cap applied there).
+        # detours fall back to OSRM (with the truck speed cap applied there). If
+        # Valhalla is down, detours go straight to OSRM instead of timing out again.
         crow_miles = haversine_miles(origin, via) + haversine_miles(via, destination)
-        if crow_miles > settings.VALHALLA_MAX_MULTISTOP_MILES:
+        if not valhalla_ok or crow_miles > settings.VALHALLA_MAX_MULTISTOP_MILES:
             return osrm_routes(origin, destination, via=via)
         try:
             return valhalla_routes(origin, destination, load_lb, via=via)
@@ -145,5 +155,11 @@ def find_routes(origin: LatLon, destination: LatLon, load_lb: float) -> list[Rou
             return osrm_routes(origin, destination, via=via)
 
     routes = _select(base, fetch_via, origin, destination)
+    logger.info(
+        "routes: %d found in %.1fs (%s)",
+        len(routes),
+        time.monotonic() - started,
+        ", ".join(r.provider for r in routes),
+    )
     cache.set(key, routes, timeout=settings.ROUTE_CACHE_SECONDS)
     return routes

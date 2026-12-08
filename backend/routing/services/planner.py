@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -13,6 +15,8 @@ from ..domain.scoring import RankInput, RiskSummary, deciding_criterion, rank, s
 from .alternatives import find_routes
 from .corridor import build_grid
 from .weather import HourlySeries, floor_hour, hourly_forecasts
+
+logger = logging.getLogger(__name__)
 
 HEATMAP_HOURS = 49  # forecast hours 0..48 after departure
 GEOMETRY_TOLERANCE_DEG = 0.0008  # ~ 90 m; keeps the map light without visible loss
@@ -199,7 +203,11 @@ def plan_trip(req: TripRequest) -> dict:
         heat_start + timedelta(hours=HEATMAP_HOURS), departure + timedelta(seconds=longest)
     )
     cp_points = [(cp.lat, cp.lon) for cps in checkpoints for cp in cps]
+    t0 = time.monotonic()
     series = hourly_forecasts(cp_points + cell_points, heat_start, window_end)
+    logger.info(
+        "weather: %d points in %.1fs", len(cp_points) + len(cell_points), time.monotonic() - t0
+    )
     cp_series, cell_series = series[: len(cp_points)], series[len(cp_points) :]
 
     evaluated: list[_EvaluatedRoute] = []

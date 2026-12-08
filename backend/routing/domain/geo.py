@@ -65,9 +65,15 @@ def interpolate_along(values: Sequence[float], stations: Sequence[float], at: fl
 
 
 def point_along(points: Sequence[LatLon], stations: Sequence[float], at: float) -> LatLon:
-    lats = [p[0] for p in points]
-    lons = [p[1] for p in points]
-    return interpolate_along(lats, stations, at), interpolate_along(lons, stations, at)
+    if at <= stations[0]:
+        return points[0]
+    if at >= stations[-1]:
+        return points[-1]
+    i = bisect_right(stations, at) - 1
+    span = stations[i + 1] - stations[i]
+    t = 0.0 if span == 0 else (at - stations[i]) / span
+    (lat1, lon1), (lat2, lon2) = points[i], points[i + 1]
+    return lat1 + t * (lat2 - lat1), lon1 + t * (lon2 - lon1)
 
 
 def simplify(points: Sequence[LatLon], tolerance_deg: float) -> list[int]:

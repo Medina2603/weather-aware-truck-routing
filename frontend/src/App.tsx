@@ -101,7 +101,7 @@ export default function App() {
           <RulesInfo />
           <Typography variant="caption" color="text.secondary">
             Routing: Valhalla truck profile (OSRM fallback) · Weather: Open-Meteo hourly forecast · Places:
-            Photon · Map © OpenStreetMap contributors, © CARTO
+            Open-Meteo, Photon · Map © OpenStreetMap contributors, © CARTO
           </Typography>
         </Stack>
       </Paper>

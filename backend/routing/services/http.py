@@ -21,6 +21,9 @@ def build_session() -> requests.Session:
     session = requests.Session()
     retry = Retry(
         total=2,
+        # A slow server is not retried: each attempt would wait out the full read
+        # timeout and the user would see a hung request. Callers fall back instead.
+        read=0,
         backoff_factor=0.8,
         # 429 is not retried: waiting out a quota window would hang the request.
         status_forcelist=(500, 502, 503, 504),
