@@ -160,7 +160,7 @@ docker run -p 8000:8000 -e DJANGO_SECRET_KEY=change-me -e DJANGO_ALLOWED_HOSTS=l
 
 The response contains `routes[]` (geometry with elapsed time per vertex, risk-coloured segments, checkpoints with ETA, weather and per-condition levels, miles per level, average risk, rank), `recommendation` (`route_id`, the deciding criterion against each other route, and a warning if needed) and `heatmap` (grid and 49 hourly frames).
 
-`GET /api/geocode/?q=denver` searches places (Photon / OpenStreetMap). `GET /api/health/` is a liveness check.
+`GET /api/geocode/?q=denver` searches places (Open-Meteo geocoder, with Photon / OpenStreetMap as a fallback for addresses). `GET /api/health/` is a liveness check.
 
 Validation: departure from 1 h in the past up to 7 days ahead (the forecast range), load from 0 to 80,000 lb, interval of 10, 25 or 50 miles.
 
