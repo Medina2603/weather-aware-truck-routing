@@ -157,6 +157,7 @@ def _fetch_batch(points: Sequence[LatLon], first: date, last: date) -> list[Hour
             "weather", f"Open-Meteo request failed ({exc.__class__.__name__})"
         ) from exc
     if resp.status_code == 429:
+        logger.warning("Open-Meteo 429: %s", resp.text[:300])
         raise UpstreamError(
             "weather", "the free Open-Meteo quota is exhausted for now; try again in a minute"
         )

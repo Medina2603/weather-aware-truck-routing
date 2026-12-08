@@ -28,7 +28,7 @@ def build_session() -> requests.Session:
         # 429 is not retried: waiting out a quota window would hang the request.
         status_forcelist=(500, 502, 503, 504),
         allowed_methods=frozenset({"GET", "POST"}),
-        respect_retry_after_header=True,
+        respect_retry_after_header=False,  # never sleep on a server-chosen delay
     )
     adapter = HTTPAdapter(max_retries=retry, pool_maxsize=16)
     session.mount("https://", adapter)
