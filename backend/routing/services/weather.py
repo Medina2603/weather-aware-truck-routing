@@ -12,7 +12,9 @@ repeated requests share one cached forecast.
 
 from __future__ import annotations
 
+import logging
 import math
+import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -24,6 +26,8 @@ from django.core.cache import cache
 from ..domain.geo import LatLon
 from ..domain.risk import Conditions
 from .http import UpstreamError, session
+
+logger = logging.getLogger(__name__)
 
 SNAP_DEG = 0.05
 BATCH_SIZE = 100
@@ -139,9 +143,16 @@ def _fetch_batch(points: Sequence[LatLon], first: date, last: date) -> list[Hour
     }
     if settings.OPEN_METEO_API_KEY:
         params["apikey"] = settings.OPEN_METEO_API_KEY
+    started = time.monotonic()
     try:
-        resp = session().get(settings.OPEN_METEO_URL, params=params, timeout=20)
+        resp = session().get(settings.OPEN_METEO_URL, params=params, timeout=(5, 20))
     except Exception as exc:  # network errors, retries exhausted
+        logger.warning(
+            "Open-Meteo batch of %d failed after %.1fs: %r",
+            len(points),
+            time.monotonic() - started,
+            exc,
+        )
         raise UpstreamError(
             "weather", f"Open-Meteo request failed ({exc.__class__.__name__})"
         ) from exc
@@ -152,6 +163,7 @@ def _fetch_batch(points: Sequence[LatLon], first: date, last: date) -> list[Hour
     if resp.status_code != 200:
         reason = resp.json().get("reason", resp.text[:200]) if resp.content else resp.status_code
         raise UpstreamError("weather", f"Open-Meteo returned {resp.status_code}: {reason}")
+    logger.info("Open-Meteo batch of %d: %.1fs", len(points), time.monotonic() - started)
     data = resp.json()
     if isinstance(data, dict):
         data = [data]
