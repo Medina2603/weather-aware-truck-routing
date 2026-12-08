@@ -1,3 +1,4 @@
+import faulthandler
 import logging
 
 from rest_framework import status
@@ -54,7 +55,11 @@ def plan(request):
         load_lb=data["load_lb"],
         interval_miles=int(data["interval_miles"]),
     )
+    # If a plan ever hangs, dump every thread's stack to the logs to show where.
+    faulthandler.dump_traceback_later(40, exit=False)
     try:
         return Response(plan_trip(trip))
     except UpstreamError as exc:
         return _upstream_failure(exc)
+    finally:
+        faulthandler.cancel_dump_traceback_later()

@@ -194,7 +194,9 @@ def plan_trip(req: TripRequest) -> dict:
     routes = find_routes(req.origin, req.destination, req.load_lb)
     departure = req.departure
     checkpoints = [place_checkpoints(r, req.interval_miles, departure) for r in routes]
+    t0 = time.monotonic()
     grid = build_grid(routes)
+    logger.info("grid: %d cells in %.1fs", len(grid.cells), time.monotonic() - t0)
     cell_points = [grid.center(c, r) for c, r in grid.cells]
 
     heat_start = floor_hour(departure)
